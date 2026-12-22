@@ -1,0 +1,6 @@
+{
+  "name": "KAGERO NEX",
+  "description": "AI-powered job discovery, career intelligence, and application automation platform for international candidates seeking employment in Japan.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
