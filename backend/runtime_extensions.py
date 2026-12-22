@@ -191,6 +191,21 @@ def compute_application_analytics(apps: list[dict[str, Any]]) -> dict[str, Any]:
 
 def handle_extended_action(conn: sqlite3.Connection, action: str, payload: dict[str, Any], engine_mod: Any) -> dict[str, Any] | None:
     init_extended_schema(conn)
+    import agent_workflow
+    agent_workflow.init_workflow_schema(conn)
+
+    if action == "agent_centre":
+        return agent_workflow.get_agent_centre_overview(conn)
+
+    if action == "run_discovery_pipeline":
+        return agent_workflow.run_discovery_pipeline(
+            conn, engine_mod, validate_safe_external_url, payload.get("source_id")
+        )
+
+    if action == "assistant_tools":
+        return agent_workflow.run_assistant_tools(
+            conn, engine_mod, payload.get("question", ""), payload.get("job_id")
+        )
 
     if action == "validate_url":
         try:

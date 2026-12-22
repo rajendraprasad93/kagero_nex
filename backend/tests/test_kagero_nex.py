@@ -102,6 +102,61 @@ def test_tasks_agent_logs_and_unverified_guard():
     eng.handle_action("reset_demo_data", {})
 
 
+import agent_workflow as aw
+
+
+def test_orchestrator_discovery_pipeline_chains_agents():
+    res = eng.handle_action("run_discovery_pipeline", {})
+    wf = res["workflow"]
+    assert wf["workflow_type"] == "discovery_pipeline"
+    assert wf["status"] == "completed"
+    assert wf["trace_id"].startswith("tr-")
+    assert len(wf["steps"]) == 5
+    names = [s["agent_name"] for s in wf["steps"]]
+    assert names == [
+        "JobDiscoveryAgent",
+        "JobDescriptionAgent",
+        "CandidateProfileAgent",
+        "EligibilityAgent",
+        "JobMatchingAgent",
+    ]
+    assert wf["metrics"]["sources_checked"] >= 1
+    centre = eng.handle_action("agent_centre", {})
+    assert len(centre["agents"]) == 9
+    assert len(centre["tools"]) >= 8
+    assert centre["latest_workflow"]["workflow_id"] == wf["workflow_id"]
+
+
+def test_career_assistant_invokes_registered_tools():
+    res = eng.handle_action("assistant_tools", {"question": "Find AI Engineer jobs for fresh graduate and show pending applications and missing skills"})
+    used = set(res["tools_used"])
+    assert "get_candidate_profile" in used
+    assert "search_jobs" in used
+    assert "get_missing_skills" in used
+    assert "get_pending_applications" in used
+
+
+def test_requirement_extraction_never_invents_visa_or_jlpt():
+    parsed = aw._extract_deterministic_requirements("Backend Engineer", "Build APIs with Python and FastAPI in Tokyo.")
+    assert "Python" in parsed["required_skills"]
+    assert "FastAPI" in parsed["required_skills"]
+    assert parsed["visa_sponsorship"] == "unknown"
+    assert parsed["jlpt_requirement"] == "Unknown"
+
+
+def test_live_ats_connector_blocks_ssrf_and_labels_demo():
+    status, items, msg = aw.fetch_live_ats_jobs(
+        {"company_name": "Evil", "ats_type": "greenhouse", "careers_url": "http://169.254.169.254/latest/meta-data"},
+        ext.validate_safe_external_url,
+    )
+    assert status == "error" and items == []
+    status2, items2, msg2 = aw.fetch_live_ats_jobs(
+        {"company_name": "Demo Corp", "ats_type": "greenhouse", "careers_url": "https://boards.greenhouse.io/demo-corp"},
+        ext.validate_safe_external_url,
+    )
+    assert status2 == "demo_ready" and items2 == []
+
+
 if __name__ == "__main__":
     test_mandatory_eligibility_overrides_high_fit_score()
     test_preferred_skill_bonus_edge_case_fixed()
@@ -111,4 +166,8 @@ if __name__ == "__main__":
     test_pagination_v2_and_filters()
     test_deduplication_and_adapters()
     test_tasks_agent_logs_and_unverified_guard()
-    print("All 8 KAGERO NEX v2 backend unit tests passed.")
+    test_orchestrator_discovery_pipeline_chains_agents()
+    test_career_assistant_invokes_registered_tools()
+    test_requirement_extraction_never_invents_visa_or_jlpt()
+    test_live_ats_connector_blocks_ssrf_and_labels_demo()
+    print("All 12 KAGERO NEX agentic backend unit tests passed.")

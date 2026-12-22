@@ -34,6 +34,7 @@ REQUIRED_COLLECTIONS = (
 
 TECHNICAL_COLLECTIONS = (
     "background_tasks",
+    "agent_workflows",
     "agent_execution_logs",
     "ai_usage_records",
     "audit_events",
@@ -122,10 +123,13 @@ async def ensure_indexes(db: AsyncDatabase) -> None:
     await db.notifications.create_index([("candidate_id", ASCENDING), ("is_read", ASCENDING), ("created_at", DESCENDING)], name="ix_notif_read_ts")
     await db.user_settings.create_index([("candidate_id", ASCENDING)], unique=True, name="uq_settings_candidate")
 
-    # Technical: Persistent Task Queue & Observability
+    # Technical: Persistent Task Queue, Orchestrator Workflows & Observability
     await db.background_tasks.create_index([("status", ASCENDING), ("priority", DESCENDING), ("run_after", ASCENDING)], name="ix_task_claim")
     await db.background_tasks.create_index([("lease_expires_at", ASCENDING)], name="ix_task_lease")
     await db.background_tasks.create_index([("dedupe_key", ASCENDING)], unique=True, sparse=True, name="uq_task_dedupe")
+    await db.agent_workflows.create_index([("workflow_id", ASCENDING)], unique=True, name="uq_workflow_id")
+    await db.agent_workflows.create_index([("status", ASCENDING), ("started_at", DESCENDING)], name="ix_workflow_status_ts")
+    await db.agent_workflows.create_index([("trace_id", ASCENDING)], name="ix_workflow_trace")
     await db.agent_execution_logs.create_index([("workflow_id", ASCENDING), ("created_at", ASCENDING)], name="ix_agent_workflow_ts")
     await db.ai_usage_records.create_index([("created_at", DESCENDING)], name="ix_ai_usage_ts")
     await db.audit_events.create_index([("created_at", DESCENDING)], name="ix_audit_ts")

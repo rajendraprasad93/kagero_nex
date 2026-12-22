@@ -313,30 +313,32 @@ app.post('/api/ai/career-assistant', async (req: Request, res: Response) => {
       res.status(400).json({ error: 'question is required.' });
       return;
     }
+    // Always execute real registered tools first so answers are strictly grounded in DB truth
+    const toolExec = await callPython('assistant_tools', { question, job_id: jobId });
+    const toolsUsed: string[] = toolExec.tools_used || [];
+    const toolResults: any[] = toolExec.tool_results || [];
+
     if (!isGeminiConfigured()) {
+      const summaries = toolResults.map((t) => `- ${t.tool_name}: ${t.summary}`).join('\n');
       res.json({
         status: 'degraded',
-        answer: 'Gemini is unconfigured in this environment. Check the Japanese Glossary inside Job Details or deterministic eligibility results for factual guidance.',
+        tools_used: toolsUsed,
+        tool_results: toolResults,
+        answer: `Gemini is unconfigured in this environment. Real database tool findings:\n${summaries}`,
       });
       return;
-    }
-    const { profile } = await callPython('get_profile');
-    let jobContext: unknown = null;
-    if (jobId) {
-      const jr = await callPython('get_job', { job_id: jobId });
-      jobContext = jr.job || null;
     }
     const answer = await runGeminiWithTelemetry('career_assistant', async () => {
       const interaction = await ai.interactions.create({
         model: GEMINI_MODEL,
         system_instruction:
-          "You are the KAGERO NEX Career Assistant for international candidates seeking engineering jobs in Japan. Use ONLY the candidate's verified profile facts. Clearly label interview questions as practice questions and never guarantee visa or hiring outcomes.",
-        input: `Candidate Profile (verified):\n${JSON.stringify({ headline: profile.headline, skills: profile.skills?.map((s: any) => s.name), languages: profile.languages, career_stage: profile.career_stage })}\n\n${jobContext ? `Active Job Context:\n${JSON.stringify(jobContext)}\n\n` : ''}Question:\n${question}`,
+          "You are Agent 8 (CareerAssistantAgent) for KAGERO NEX. Answer using ONLY the registered tool_results JSON supplied below (real candidate profile, real discovered jobs, real eligibility checks, real application statuses). NEVER invent job listings, scores, salaries, visa policies, or submission statuses. Clearly note when records are marked is_demo_data=true. Clearly label interview questions as practice questions.",
+        input: `Registered Tool Results (real database output):\n${JSON.stringify(toolResults)}\n\nCandidate Question:\n${question}`,
         store: false,
       });
       return interaction.output_text?.trim() || 'No guidance returned.';
     });
-    res.json({ status: 'ok', answer });
+    res.json({ status: 'ok', tools_used: toolsUsed, tool_results: toolResults, answer });
   } catch (e) {
     res.status(500).json({ error: (e as Error).message });
   }
@@ -517,9 +519,25 @@ app.post('/api/discovery/sources/:id/test', async (req: Request, res: Response) 
   }
 });
 
-app.post('/api/discovery/run', async (_req: Request, res: Response) => {
+app.get('/api/agents/centre', async (_req: Request, res: Response) => {
   try {
-    res.json(await callPython('run_discovery'));
+    res.json(await callPython('agent_centre'));
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+app.post('/api/agents/workflows/discovery', async (req: Request, res: Response) => {
+  try {
+    res.json(await callPython('run_discovery_pipeline', { source_id: req.body?.source_id || null }));
+  } catch (e) {
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+app.post('/api/discovery/run', async (req: Request, res: Response) => {
+  try {
+    res.json(await callPython('run_discovery_pipeline', { source_id: req.body?.source_id || null }));
   } catch (e) {
     res.status(500).json({ error: (e as Error).message });
   }

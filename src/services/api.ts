@@ -69,9 +69,15 @@ export const api = {
   intelligenceSummary: () => request<any>('/intelligence/summary'),
   glossary: () => request<{ items: Array<{ term: string; reading: string; meaning: string; context: string }> }>('/glossary'),
   careerAssistant: (question: string, job_id?: string) =>
-    request<{ status: string; answer: string }>('/ai/career-assistant', {
+    request<{ status: string; answer: string; tools_used?: string[]; tool_results?: Array<{ tool_name: string; summary: string; data: any }> }>('/ai/career-assistant', {
       method: 'POST',
       body: JSON.stringify({ question, job_id }),
+    }),
+  agentCentre: () => request<any>('/agents/centre'),
+  runDiscoveryWorkflow: (source_id?: string) =>
+    request<any>('/agents/workflows/discovery', {
+      method: 'POST',
+      body: JSON.stringify({ source_id: source_id || null }),
     }),
 
   // Sources & Discovery

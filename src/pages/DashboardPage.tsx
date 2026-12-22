@@ -32,6 +32,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   refreshSignal,
 }) => {
   const [data, setData] = useState<any>(null);
+  const [centre, setCentre] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -40,7 +41,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     setLoading(true);
     setError(null);
     try {
-      setData(await api.dashboard());
+      const [dRes, cRes] = await Promise.all([
+        api.dashboard(),
+        api.agentCentre().catch(() => null),
+      ]);
+      setData(dRes);
+      if (cRes) setCentre(cRes);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -55,7 +61,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const handleRunDiscovery = async () => {
     setSyncing(true);
     try {
-      await api.runDiscovery();
+      await api.runDiscoveryWorkflow();
       await load();
     } catch (e) {
       setError((e as Error).message);
@@ -106,10 +112,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <button
               onClick={handleRunDiscovery}
               disabled={syncing}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E2ED] px-3 py-1.5 text-xs font-medium text-[#25243A] transition-colors hover:border-[#A2AADB] disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#E4E2ED] px-3 py-1.5 text-xs font-medium text-[#25243A] transition-colors hover:border-[#A2AADB] disabled:opacity-60"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} />
-              {syncing ? 'Running...' : 'Run Discovery (Demo)'}
+              {syncing ? 'Running Pipeline...' : 'Run Discovery Pipeline'}
             </button>
           </div>
           <div className="h-56 w-full">
@@ -215,27 +221,26 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
         <div className="rounded-xl border border-[#E4E2ED] bg-white p-5">
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-[#25243A]">System & Automation Health</h3>
+            <h3 className="text-sm font-semibold text-[#25243A]">Agentic Workflow Activity</h3>
             <button onClick={() => onNavigate('automation')} className="text-xs font-medium text-[#898AC4] hover:underline">
-              Control Centre
+              AI Agent Centre
             </button>
           </div>
-          <dl className="space-y-2.5 text-xs">
-            {[
-              ['Automation State', humanize(data.automation_health.state)],
-              ['Job Discovery', data.automation_health.discovery_service],
-              ['AI Analysis', data.automation_health.analysis_service],
-              ['Browser Automation', data.automation_health.automation_service],
-              ['Database', data.automation_health.database_service],
-              ['Application Mode', humanize(data.settings_summary.application_mode || 'review_before_submission')],
-              ['Last Sync', formatDate(data.automation_health.last_sync)],
-            ].map(([label, val]) => (
-              <div key={label} className="flex items-start justify-between gap-3 border-b border-[#E4E2ED] pb-2 last:border-b-0">
-                <dt className="shrink-0 text-[#68677A]">{label}</dt>
-                <dd className="text-right font-medium text-[#25243A]">{val}</dd>
-              </div>
-            ))}
-          </dl>
+          {centre?.latest_workflow?.steps ? (
+            <ol className="space-y-2.5 text-xs">
+              {centre.latest_workflow.steps.map((st: any) => (
+                <li key={st.step_index} className="border-b border-[#E4E2ED] pb-2 last:border-b-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-[#25243A]">{st.agent_name}</span>
+                    <span className={`font-mono text-[11px] ${st.status === 'ok' ? 'text-[#27845B]' : 'text-[#C58B37]'}`}>{humanize(st.status)}</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-[#68677A]">{st.summary}</p>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <p className="text-xs text-[#68677A]">Run Discovery Pipeline to execute Agents 1–5.</p>
+          )}
         </div>
       </section>
     </div>

@@ -15,6 +15,7 @@ export const AutomationPage: React.FC<AutomationPageProps> = ({
   onNotify,
 }) => {
   const [data, setData] = useState<any>(null);
+  const [centre, setCentre] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -23,7 +24,12 @@ export const AutomationPage: React.FC<AutomationPageProps> = ({
     setLoading(true);
     setError(null);
     try {
-      setData(await api.getAutomation());
+      const [autoRes, centreRes] = await Promise.all([
+        api.getAutomation(),
+        api.agentCentre().catch(() => null),
+      ]);
+      setData(autoRes);
+      if (centreRes) setCentre(centreRes);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -47,6 +53,19 @@ export const AutomationPage: React.FC<AutomationPageProps> = ({
     }
   };
 
+  const handleRunPipeline = async () => {
+    setBusy(true);
+    try {
+      const res = await api.runDiscoveryWorkflow();
+      await load();
+      onNotify('success', res.workflow?.summary || 'Discovery pipeline completed.');
+    } catch (e) {
+      onNotify('error', (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleRetryTask = async (taskId: string) => {
     setBusy(true);
     try {
@@ -60,7 +79,7 @@ export const AutomationPage: React.FC<AutomationPageProps> = ({
     }
   };
 
-  if (loading && !data) return <LoadingBlock label="Loading automation control centre..." />;
+  if (loading && !data) return <LoadingBlock label="Loading AI Agent Centre..." />;
   if (error && !data) return <ErrorNotice message={error} onRetry={load} />;
   if (!data) return null;
 
@@ -69,6 +88,8 @@ export const AutomationPage: React.FC<AutomationPageProps> = ({
   const agentLogs: any[] = data.agent_logs || [];
   const manualHandoffs = apps.filter((a) => a.status === 'manual_action_required');
   const readyQueue = apps.filter((a) => ['ready_to_submit', 'waiting_for_candidate', 'preparing'].includes(a.status));
+  const latestWf = centre?.latest_workflow;
+  const liveSum = centre?.live_summary;
 
   return (
     <div className="space-y-6">
@@ -76,17 +97,24 @@ export const AutomationPage: React.FC<AutomationPageProps> = ({
       <section className="rounded-xl border border-[#E4E2ED] bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="text-xs text-[#68677A]">Engine State</div>
+            <div className="text-xs text-[#68677A]">Central Orchestrator State (Agent 9)</div>
             <h2 className="mt-1 text-xl font-semibold text-[#25243A]">{humanize(data.state.state)}</h2>
-            <p className="mt-1 text-xs text-[#68677A]">{data.state.current_task}</p>
+            <p className="mt-1 text-xs text-[#68677A]">{latestWf?.summary || data.state.current_task}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => sendCommand('start')}
+              onClick={handleRunPipeline}
               disabled={busy}
               className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#898AC4] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#7576b4] disabled:opacity-60"
             >
               <Play className="h-3.5 w-3.5" />
+              {busy ? 'Running...' : 'Run Discovery Pipeline'}
+            </button>
+            <button
+              onClick={() => sendCommand('start')}
+              disabled={busy}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#E4E2ED] px-3.5 py-2 text-xs font-medium text-[#25243A] hover:border-[#A2AADB]"
+            >
               Start
             </button>
             <button
@@ -134,6 +162,89 @@ export const AutomationPage: React.FC<AutomationPageProps> = ({
           </div>
         </div>
       </section>
+
+      {/* Live Multi-Agent Metrics Strip */}
+      {liveSum && (
+        <section className="grid grid-cols-2 gap-3 rounded-xl border border-[#E4E2ED] bg-white p-4 sm:grid-cols-3 lg:grid-cols-6">
+          {[
+            ['Open Jobs', liveSum.open_jobs, 'text-[#25243A]'],
+            ['Eligible', liveSum.eligible_count, 'text-[#27845B]'],
+            ['Needs Check', liveSum.needs_verification_count, 'text-[#C58B37]'],
+            ['Strong Matches', liveSum.strong_matches_count, 'text-[#898AC4]'],
+            ['Waiting on You', liveSum.waiting_for_candidate, 'text-[#C58B37]'],
+            ['Tasks Done', liveSum.completed_tasks, 'text-[#25243A]'],
+          ].map(([label, val, color]) => (
+            <div key={String(label)} className="border-r border-[#E4E2ED] pr-3 last:border-r-0">
+              <div className="text-[11px] text-[#68677A]">{label}</div>
+              <div className={`mt-0.5 font-mono text-lg font-semibold tabular-nums ${color}`}>{val}</div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* Latest Chained Multi-Agent Workflow */}
+      {latestWf && (
+        <section className="rounded-xl border border-[#E4E2ED] bg-white p-5">
+          <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-[#25243A]">Latest Orchestrated Workflow</h3>
+              <p className="mt-0.5 text-xs text-[#68677A]">{latestWf.summary}</p>
+            </div>
+            <div className="font-mono text-[11px] text-[#68677A]">
+              {latestWf.workflow_id} · trace {latestWf.trace_id} · {humanize(latestWf.status)}
+            </div>
+          </div>
+          <div className="grid gap-3 md:grid-cols-5">
+            {(latestWf.steps || []).map((st: any) => (
+              <div key={st.step_index} className="rounded-xl border border-[#E4E2ED] bg-[#FFF2E0]/35 p-3">
+                <div className="flex items-center justify-between gap-1 text-[11px]">
+                  <span className="font-mono text-[#68677A]">Step {st.step_index}</span>
+                  <span className={`font-medium ${st.status === 'ok' ? 'text-[#27845B]' : st.status === 'degraded' ? 'text-[#C58B37]' : 'text-[#C65B62]'}`}>
+                    {humanize(st.status)}
+                  </span>
+                </div>
+                <div className="mt-1 text-xs font-semibold text-[#25243A]">{st.agent_name}</div>
+                <p className="mt-1 text-[11px] leading-relaxed text-[#68677A]">{st.summary}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Registered Agents (1–9) & Tool Registry */}
+      {centre?.agents && (
+        <section className="grid gap-6 lg:grid-cols-2">
+          <div className="rounded-xl border border-[#E4E2ED] bg-white p-5">
+            <h3 className="mb-3 text-sm font-semibold text-[#25243A]">Specialized Agents ({centre.agents.length})</h3>
+            <div className="space-y-2.5">
+              {centre.agents.map((ag: any) => (
+                <div key={ag.id || ag.name} className="border-b border-[#E4E2ED] pb-2.5 text-xs last:border-b-0">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-semibold text-[#25243A]">{ag.role ? `${ag.role} · ` : ''}{ag.name}</span>
+                    <span className="font-mono text-[10px] text-[#898AC4]">{(ag.tools || []).join(', ')}</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-[#68677A]">{ag.purpose}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#E4E2ED] bg-white p-5">
+            <h3 className="mb-3 text-sm font-semibold text-[#25243A]">Registered Tool Registry ({(centre.tools || []).length})</h3>
+            <div className="space-y-2.5">
+              {(centre.tools || []).map((t: any) => (
+                <div key={t.name} className="border-b border-[#E4E2ED] pb-2.5 text-xs last:border-b-0">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="font-mono font-semibold text-[#25243A]">{t.name}</span>
+                    <span className="text-[11px] text-[#68677A]">{humanize(t.category)}</span>
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-[#68677A]">{t.description}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Manual Handoffs & Ready Queue */}

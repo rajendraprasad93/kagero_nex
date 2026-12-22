@@ -433,12 +433,58 @@ async def retry_task(task_id: str):
     return {"retried": True, "id": task_id}
 
 
+# --- Agents & Orchestrator (Agent 9) ---
+@router.get("/agents/centre", tags=["Agents"])
+async def agents_centre():
+    db = await get_mongo_db()
+    workflows = [_clean(w) async for w in db.agent_workflows.find().sort("started_at", -1).limit(20)]
+    logs = [_clean(l) async for l in db.agent_execution_logs.find().sort("created_at", -1).limit(30)]
+    return {
+        "agents": [
+            {"name": ag.name, "purpose": ag.purpose, "tools": ag.tools}
+            for ag in orchestrator.agents.values()
+        ],
+        "tools": orchestrator.registry.list_specs(),
+        "workflows": workflows,
+        "latest_workflow": workflows[0] if workflows else None,
+        "recent_logs": logs,
+    }
+
+
+@router.get("/agents/tools", tags=["Agents"])
+async def list_agent_tools():
+    return {"tools": orchestrator.registry.list_specs()}
+
+
+@router.get("/agents/workflows", tags=["Agents"])
+async def list_workflows():
+    db = await get_mongo_db()
+    return {"items": [_clean(w) async for w in db.agent_workflows.find().sort("started_at", -1).limit(30)]}
+
+
+@router.post("/agents/workflows/discovery", tags=["Agents"])
+async def run_discovery_workflow():
+    db = await get_mongo_db()
+    sources = [_clean(s) async for s in db.job_sources.find({"status": {"$ne": "disabled"}})]
+    profile = _clean(await db.candidate_profiles.find_one({"candidate_key": CAND_ID})) or {}
+    prefs = _clean(await db.job_preferences.find_one({"candidate_id": CAND_ID})) or {}
+    wf = await orchestrator.run_discovery_pipeline(sources, profile, db=db, weights=prefs.get("scoring_weights"))
+    return {"workflow": wf.model_dump()}
+
+
 # --- AI ---
 @router.post("/ai/career-assistant", tags=["AI"])
 async def ai_career_assistant(payload: dict[str, Any]):
     db = await get_mongo_db()
     rec = await orchestrator.run("career_assistant", {"question": payload.get("question", ""), "context": payload.get("context", {})}, db=db)
-    return {"workflow_id": rec.workflow_id, "status": rec.status, "answer": rec.payload.get("answer", rec.summary)}
+    return {
+        "workflow_id": rec.workflow_id,
+        "trace_id": rec.trace_id,
+        "status": rec.status,
+        "tools_used": rec.tools_used,
+        "tool_results": rec.output_payload.get("tool_results", []),
+        "answer": rec.output_payload.get("answer", rec.summary),
+    }
 
 
 # --- Notifications, Settings, Dashboard ---

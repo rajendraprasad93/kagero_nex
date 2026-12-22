@@ -41,7 +41,7 @@ const NAV_ITEMS: Array<{ id: NavPage; label: string; Icon: React.ComponentType<{
   { id: 'recommended', label: 'Recommended Jobs', Icon: Sparkles },
   { id: 'saved', label: 'Saved Jobs', Icon: Bookmark },
   { id: 'applications', label: 'My Applications', Icon: Briefcase },
-  { id: 'automation', label: 'Application Automation', Icon: Bot },
+  { id: 'automation', label: 'AI Agent Centre', Icon: Bot },
   { id: 'profile', label: 'My Profile', Icon: User },
   { id: 'documents', label: 'My Documents', Icon: FileText },
   { id: 'preferences', label: 'Job Preferences', Icon: SlidersHorizontal },
@@ -69,7 +69,7 @@ export default function App() {
   const [assistantTab, setAssistantTab] = useState<'ask' | 'glossary'>('ask');
   const [assistantQ, setAssistantQ] = useState('');
   const [assistantBusy, setAssistantBusy] = useState(false);
-  const [assistantReply, setAssistantReply] = useState<{ status: string; answer: string; question: string; at: string } | null>(null);
+  const [assistantReply, setAssistantReply] = useState<{ status: string; answer: string; question: string; at: string; tools_used?: string[]; tool_results?: Array<{ tool_name: string; summary: string }> } | null>(null);
   const [glossaryItems, setGlossaryItems] = useState<Array<{ term: string; reading: string; meaning: string; context: string }>>([]);
 
   const openAssistant = async () => {
@@ -85,7 +85,14 @@ export default function App() {
     setAssistantBusy(true);
     try {
       const res = await api.careerAssistant(q, activeJob?.id);
-      setAssistantReply({ status: res.status, answer: res.answer, question: q, at: new Date().toISOString() });
+      setAssistantReply({
+        status: res.status,
+        answer: res.answer,
+        question: q,
+        at: new Date().toISOString(),
+        tools_used: res.tools_used,
+        tool_results: res.tool_results,
+      });
       if (!questionText) setAssistantQ('');
     } catch (e) {
       notify('error', (e as Error).message);
@@ -513,9 +520,23 @@ export default function App() {
                       {humanize(assistantReply.status)} · {formatDate(assistantReply.at)}
                     </span>
                   </div>
+                  {assistantReply.tool_results && assistantReply.tool_results.length > 0 && (
+                    <div className="mb-3 rounded-lg border border-[#E4E2ED] bg-white p-2.5">
+                      <div className="mb-1 text-[11px] font-semibold text-[#898AC4]">
+                        Registered Tools Invoked ({assistantReply.tool_results.length})
+                      </div>
+                      <ul className="space-y-1 text-[11px] text-[#68677A]">
+                        {assistantReply.tool_results.map((t, i) => (
+                          <li key={i}>
+                            <span className="font-mono font-medium text-[#25243A]">{t.tool_name}</span>: {t.summary}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                   {assistantReply.status === 'degraded' && (
                     <div className="mb-2 text-[11px] font-medium text-[#C58B37]">
-                      Degraded mode: live Gemini response unavailable; showing grounded guidance fallback.
+                      Degraded mode: live Gemini response unavailable; showing grounded database tool findings.
                     </div>
                   )}
                   <div className="whitespace-pre-wrap leading-relaxed text-[#25243A]">{assistantReply.answer}</div>
