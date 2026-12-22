@@ -51,10 +51,15 @@ export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
   onNotify,
 }) => {
   const [apps, setApps] = useState<ApplicationRecord[]>([]);
+  const [analytics, setAnalytics] = useState<any>(null);
+  const [statusFilter, setStatusFilter] = useState<string>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [view, setView] = useState<'table' | 'kanban' | 'calendar'>('table');
   const [activeApp, setActiveApp] = useState<ApplicationRecord | null>(null);
+  const [events, setEvents] = useState<Array<{ id: string; event_type: string; severity: string; message: string; created_at: string }>>([]);
+  const [handoff, setHandoff] = useState<any>(null);
+  const [eventsLoading, setEventsLoading] = useState(false);
   const [editStatus, setEditStatus] = useState('');
   const [editRef, setEditRef] = useState('');
   const [editNotes, setEditNotes] = useState('');
@@ -66,8 +71,12 @@ export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
     setLoading(true);
     setError(null);
     try {
-      const res = await api.listApplications();
+      const [res, intel] = await Promise.all([
+        api.listApplications(),
+        api.intelligenceSummary().catch(() => null),
+      ]);
       setApps(res.items || []);
+      if (intel?.application_analytics) setAnalytics(intel.application_analytics);
       if (selectedAppId) {
         const hit = (res.items || []).find((a) => a.id === selectedAppId);
         if (hit) openDrawer(hit);
@@ -84,12 +93,25 @@ export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
     load();
   }, [refreshSignal, selectedAppId]);
 
-  const openDrawer = (a: ApplicationRecord) => {
+  const openDrawer = async (a: ApplicationRecord) => {
     setActiveApp(a);
     setEditStatus(a.status);
     setEditRef(a.confirmation_reference || '');
     setEditNotes(a.notes || '');
     setEditInterview(a.interview_date ? a.interview_date.slice(0, 10) : '');
+    setEvents([]);
+    setHandoff(null);
+    setEventsLoading(true);
+    try {
+      const [evRes, hoRes] = await Promise.all([
+        api.applicationEvents(a.id).catch(() => ({ events: [] })),
+        api.applicationHandoff(a.id).catch(() => null),
+      ]);
+      setEvents(evRes.events || []);
+      setHandoff(hoRes);
+    } finally {
+      setEventsLoading(false);
+    }
   };
 
   const handleSave = async () => {
@@ -108,6 +130,8 @@ export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
       } else {
         onNotify('success', `Updated ${activeApp.company_name} application.`);
       }
+      const evRes = await api.applicationEvents(activeApp.id).catch(() => ({ events: [] }));
+      setEvents(evRes.events || []);
       await load();
     } catch (e) {
       onNotify('error', (e as Error).message);
@@ -124,7 +148,9 @@ export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
 
   if (loading && apps.length === 0) return <LoadingBlock label="Loading application tracker..." />;
 
-  const datedEvents = apps
+  const filteredApps = statusFilter === 'all' ? apps : apps.filter((a) => a.status === statusFilter);
+
+  const datedEvents = filteredApps
     .flatMap((a) => [
       a.interview_date ? { id: `${a.id}-int`, date: a.interview_date, type: 'Interview', app: a } : null,
       a.deadline_date ? { id: `${a.id}-dl`, date: a.deadline_date, type: 'Deadline', app: a } : null,
@@ -136,15 +162,50 @@ export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
     <div className="space-y-5">
       {error && <ErrorNotice message={error} onRetry={load} />}
 
-      {/* View Switcher */}
+      {/* Application Success Analytics Strip */}
+      {analytics && (
+        <section className="grid grid-cols-2 gap-3 rounded-xl border border-[#E4E2ED] bg-white p-4 sm:grid-cols-5">
+          {[
+            ['Submitted', analytics.submitted, 'text-[#25243A]'],
+            ['Interviews', analytics.interviews, 'text-[#27845B]'],
+            ['Offers', analytics.offers, 'text-[#898AC4]'],
+            ['Interview Rate', `${analytics.interview_rate_pct}%`, 'text-[#25243A]'],
+            ['Offer Rate', `${analytics.offer_rate_pct}%`, 'text-[#25243A]'],
+          ].map(([label, val, color]) => (
+            <div key={String(label)} className="border-r border-[#E4E2ED] pr-3 last:border-r-0">
+              <div className="text-[11px] text-[#68677A]">{label}</div>
+              <div className={`mt-0.5 font-mono text-lg font-semibold tabular-nums ${color}`}>{val}</div>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {/* Filter & View Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-xs text-[#68677A] tabular-nums">{apps.length} tracked applications</div>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="text-xs text-[#68677A] tabular-nums">
+            {filteredApps.length} of {apps.length} tracked applications
+          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Filter by application status"
+            className="rounded-lg border border-[#E4E2ED] bg-white px-3 py-1.5 text-xs text-[#25243A]"
+          >
+            <option value="all">All Statuses</option>
+            {STATUS_OPTIONS.map((st) => (
+              <option key={st} value={st}>
+                {humanize(st)}
+              </option>
+            ))}
+          </select>
+        </div>
         <div className="flex items-center gap-1 rounded-lg bg-[#C0C9EE]/50 p-1">
           {(['table', 'kanban', 'calendar'] as const).map((tab) => (
             <button
               key={tab}
               onClick={() => setView(tab)}
-              className={`rounded-md px-3.5 py-1.5 text-xs font-medium capitalize transition-colors ${
+              className={`whitespace-nowrap rounded-md px-3.5 py-1.5 text-xs font-medium capitalize transition-colors ${
                 view === tab ? 'bg-white text-[#25243A] shadow-sm' : 'text-[#68677A] hover:text-[#25243A]'
               }`}
             >
@@ -154,10 +215,14 @@ export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
         </div>
       </div>
 
-      {apps.length === 0 ? (
+      {filteredApps.length === 0 ? (
         <EmptyState
-          title="No applications started yet"
-          description="Click Apply Now on any job in Discover Jobs or Recommended Jobs to launch KAGERO NEX's workflow."
+          title={apps.length === 0 ? 'No applications started yet' : 'No applications match this status'}
+          description={
+            apps.length === 0
+              ? "Click Apply Now on any job in Discover Jobs or Recommended Jobs to launch KAGERO NEX's workflow."
+              : 'Choose another status filter to view tracked applications.'
+          }
         />
       ) : view === 'table' ? (
         <div className="overflow-x-auto rounded-xl border border-[#E4E2ED] bg-white">
@@ -173,7 +238,7 @@ export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
               </tr>
             </thead>
             <tbody>
-              {apps.map((a) => (
+              {filteredApps.map((a) => (
                 <tr key={a.id} className="border-b border-[#E4E2ED] last:border-b-0 hover:bg-[#FFF2E0]/40">
                   <td className="px-4 py-3">
                     <div className="font-semibold text-[#25243A]">{a.company_name}</div>
@@ -188,7 +253,7 @@ export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
                   <td className="px-4 py-3 text-right">
                     <button
                       onClick={() => openDrawer(a)}
-                      className="rounded-lg bg-[#898AC4] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#7576b4]"
+                      className="whitespace-nowrap rounded-lg bg-[#898AC4] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#7576b4]"
                     >
                       {a.status === 'manual_action_required' ? 'Assist' : 'Manage'}
                     </button>
@@ -201,7 +266,7 @@ export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
       ) : view === 'kanban' ? (
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {KANBAN_GROUPS.map((col) => {
-            const colApps = apps.filter((a) => col.statuses.includes(a.status));
+            const colApps = filteredApps.filter((a) => col.statuses.includes(a.status));
             return (
               <div key={col.title} className="rounded-xl border border-[#E4E2ED] bg-[#FFF2E0]/50 p-3">
                 <div className="mb-3 flex items-center justify-between px-1">
@@ -266,31 +331,32 @@ export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
       >
         {activeApp && (
           <div className="space-y-5">
-            {activeApp.manual_instructions.length > 0 && (
+            {(activeApp.manual_instructions.length > 0 || (handoff?.steps?.length ?? 0) > 0) && (
               <div className="rounded-xl border border-[#C58B37]/40 bg-[#FFF2E0]/70 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-sm font-semibold text-[#25243A]">Manual Application Assistance</h4>
                   <a
-                    href={safeExternalHref(activeApp.original_url)}
+                    href={safeExternalHref(handoff?.employer_url || activeApp.original_url)}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#898AC4] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#7576b4]"
+                    className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#898AC4] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#7576b4]"
                   >
                     Open Employer Page
                     <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 </div>
                 <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-xs text-[#25243A]">
-                  {activeApp.manual_instructions.map((step, i) => (
+                  {(activeApp.manual_instructions.length > 0 ? activeApp.manual_instructions : handoff?.steps || []).map((step: string, i: number) => (
                     <li key={i}>{step}</li>
                   ))}
                 </ol>
               </div>
             )}
 
-            {activeApp.missing_fields.length > 0 && (
+            {(activeApp.missing_fields.length > 0 || (handoff?.missing_fields?.length ?? 0) > 0) && (
               <div className="text-xs text-[#C58B37]">
-                <span className="font-semibold">Missing / Action Needed:</span> {activeApp.missing_fields.join(', ')}
+                <span className="font-semibold">Missing / Action Needed:</span>{' '}
+                {(activeApp.missing_fields.length > 0 ? activeApp.missing_fields : handoff?.missing_fields || []).join(', ')}
               </div>
             )}
 
@@ -326,6 +392,30 @@ export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
                   ))}
                 </div>
               </div>
+            </div>
+
+            {/* Application Event Timeline */}
+            <div className="border-t border-[#E4E2ED] pt-4">
+              <h4 className="mb-2 text-xs font-semibold text-[#25243A]">Application Event Timeline</h4>
+              {eventsLoading ? (
+                <p className="text-xs text-[#68677A]">Loading timeline...</p>
+              ) : events.length === 0 ? (
+                <p className="text-xs text-[#68677A]">No events recorded for this application yet.</p>
+              ) : (
+                <ol className="space-y-2">
+                  {events.map((ev) => (
+                    <li key={ev.id} className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#E4E2ED] pb-2 text-xs last:border-b-0">
+                      <div className="min-w-0 flex-1">
+                        <span className="font-medium text-[#25243A]">{humanize(ev.event_type)}</span>
+                        <span className="text-[#68677A]"> — {ev.message}</span>
+                      </div>
+                      <span className="whitespace-nowrap font-mono text-[11px] tabular-nums text-[#68677A]">
+                        {formatDate(ev.created_at)}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
             </div>
 
             <div className="grid gap-3 border-t border-[#E4E2ED] pt-4 sm:grid-cols-2">

@@ -1,4 +1,4 @@
-"""Weighted job-fit matching engine built on verified candidate profile facts."""
+"""Weighted job-fit matching engine built on the COMPLETE verified candidate profile."""
 
 from typing import Any
 from app.services.eligibility_service import evaluate_eligibility
@@ -19,13 +19,13 @@ def calculate_match(
     job: dict[str, Any],
     weights: dict[str, float] | None = None,
 ) -> dict[str, Any]:
-    """Calculate fit score out of 100 and combine with deterministic eligibility checks."""
+    """Calculate explainable fit score (0–100) keeping mandatory eligibility strictly separate."""
     w = {**DEFAULT_WEIGHTS, **(weights or {})}
-    total_w = sum(w.values()) or 1.0
-    norm_w = {k: v / total_w for k, v in w.items()}
+    total_w = sum(max(0.0, float(v)) for v in w.values()) or 1.0
+    norm_w = {k: max(0.0, float(v)) / total_w for k, v in w.items()}
 
     elig = evaluate_eligibility(candidate, job)
-    cand_skills = {s.get("name", "").strip().lower() for s in (candidate.get("skills") or [])}
+    cand_skills = {s.get("name", "").strip().lower() for s in (candidate.get("skills") or []) if s.get("name")}
     req_skills = [s.strip() for s in (job.get("required_skills") or []) if s.strip()]
     pref_skills = [s.strip() for s in (job.get("preferred_skills") or []) if s.strip()]
 
@@ -33,15 +33,20 @@ def calculate_match(
     missing_req = [s for s in req_skills if s.lower() not in cand_skills]
     matched_pref = [s for s in pref_skills if s.lower() in cand_skills]
 
-    # Category scores (0-100)
+    # Fixed preferred-skill bonus edge case: when preferred_skills is empty, award full 100% weight to required skills
     if req_skills:
-        tech_score = int(min(100, (len(matched_req) / len(req_skills)) * 82 + (len(matched_pref) / max(1, len(pref_skills))) * 18))
+        if pref_skills:
+            tech_score = int(min(100, (len(matched_req) / len(req_skills)) * 82 + (len(matched_pref) / len(pref_skills)) * 18))
+        else:
+            tech_score = int(min(100, (len(matched_req) / len(req_skills)) * 100))
+    elif pref_skills:
+        tech_score = int(min(100, 60 + (len(matched_pref) / len(pref_skills)) * 40))
     else:
         tech_score = 65
 
     experiences = candidate.get("experiences") or []
     if job.get("new_grad_eligible") and candidate.get("career_stage") == "new_graduate":
-        exp_score = 92
+        exp_score = 94
     elif experiences:
         exp_score = min(95, 65 + len(experiences) * 12)
     else:
@@ -52,33 +57,29 @@ def calculate_match(
         f"{p.get('title', '')} {p.get('description', '')} {' '.join(p.get('technologies') or [])}".lower()
         for p in projects
     )
-    proj_hits = sum(1 for s in req_skills if s.lower() in project_text)
-    proj_score = int(min(98, 50 + (proj_hits / max(1, len(req_skills))) * 48)) if projects else 45
+    if projects and req_skills:
+        proj_hits = sum(1 for s in req_skills if s.lower() in project_text)
+        proj_score = int(min(98, 50 + (proj_hits / len(req_skills)) * 48))
+    elif projects:
+        proj_score = 72
+    else:
+        proj_score = 45
 
     edu_check = next((c for c in elig["checks"] if c["criterion"] == "Education"), None)
     edu_score = 95 if edu_check and edu_check["status"] == "meets" else (70 if edu_check and edu_check["status"] == "needs_verification" else 40)
 
     jp_check = next((c for c in elig["checks"] if c["criterion"] == "Japanese Proficiency"), None)
     en_check = next((c for c in elig["checks"] if c["criterion"] == "English Proficiency"), None)
-    lang_parts = []
-    for chk in (jp_check, en_check):
-        if not chk:
-            continue
-        if chk["status"] == "meets":
-            lang_parts.append(95)
-        elif chk["status"] == "needs_verification":
-            lang_parts.append(68)
-        else:
-            lang_parts.append(30)
+    lang_parts = [95 if c["status"] == "meets" else (68 if c["status"] == "needs_verification" else 30) for c in (jp_check, en_check) if c]
     lang_score = int(sum(lang_parts) / max(1, len(lang_parts)))
 
-    desired_titles = [t.lower() for t in (candidate.get("preferences", {}).get("desired_titles") or [])]
+    desired_titles = [t.lower() for t in ((candidate.get("preferences") or {}).get("desired_titles") or [])]
     job_title_low = (job.get("title") or "").lower()
-    career_score = 90 if any(t in job_title_low or any(tok in job_title_low for tok in t.split()) for t in desired_titles) else 62
+    career_score = 92 if any(t in job_title_low or any(tok in job_title_low for tok in t.split() if len(tok) > 2) for t in desired_titles) else 62
 
-    pref_locs = [l.lower() for l in (candidate.get("preferred_jp_locations") or [])]
+    pref_locs = [l.lower() for l in (candidate.get("preferred_jp_locations") or (candidate.get("preferences") or {}).get("locations") or [])]
     job_loc_low = (job.get("location") or "").lower()
-    loc_score = 95 if any(l in job_loc_low for l in pref_locs) or "remote" in (job.get("work_style") or "").lower() else 60
+    loc_score = 96 if any(l in job_loc_low for l in pref_locs) or "remote" in (job.get("work_style") or "").lower() else 60
 
     category_scores = {
         "technical_skills": tech_score,
@@ -117,6 +118,8 @@ def calculate_match(
         "eligibility_status": elig["eligibility_status"],
         "category_scores": category_scores,
         "eligibility_checks": elig["checks"],
+        "matched_skills": matched_req + matched_pref,
+        "missing_skills": missing_req,
         "strengths": strengths,
         "skill_gaps": skill_gaps,
         "explanation": explanation,

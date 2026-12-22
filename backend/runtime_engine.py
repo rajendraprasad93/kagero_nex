@@ -347,7 +347,13 @@ def compute_match(profile: dict[str, Any], job: dict[str, Any], weights: dict[st
     missing_req = [s for s in req_skills if s.lower() not in cand_skills]
     matched_pref = [s for s in pref_skills if s.lower() in cand_skills]
 
-    tech_score = int(min(100, (len(matched_req) / max(1, len(req_skills))) * 82 + (len(matched_pref) / max(1, len(pref_skills))) * 18)) if req_skills else 65
+    if req_skills:
+        if pref_skills:
+            tech_score = int(min(100, (len(matched_req) / len(req_skills)) * 82 + (len(matched_pref) / len(pref_skills)) * 18))
+        else:
+            tech_score = int(min(100, (len(matched_req) / len(req_skills)) * 100))
+    else:
+        tech_score = 65
     exp_list = profile.get("experiences") or []
     if job.get("new_grad_eligible") and profile.get("career_stage") == "new_graduate":
         exp_score = 94
@@ -1327,6 +1333,16 @@ def handle_action(action: str, payload: dict[str, Any]) -> dict[str, Any]:
     try:
         init_schema(conn)
         seed_demo_data(conn)
+
+        import sys as _sys
+        from pathlib import Path as _Path
+        _base = str(_Path(__file__).resolve().parent)
+        if _base not in _sys.path:
+            _sys.path.insert(0, _base)
+        import runtime_extensions as _ext
+        _ext_res = _ext.handle_extended_action(conn, action, payload, _sys.modules[__name__])
+        if _ext_res is not None:
+            return _ext_res
 
         if action == "dashboard":
             jobs = list_all_jobs(conn)

@@ -337,6 +337,27 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
                 {busyAction === 'cover_letter' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
                 Cover Letter ({langTab.toUpperCase()})
               </button>
+              <button
+                onClick={async () => {
+                  setBusyAction('interview');
+                  try {
+                    const res = await api.careerAssistant(
+                      `Generate 4 practice technical & behavioral interview questions (plus brief 志望動機/自己紹介 structure tips) for ${job.title} at ${job.company_name}. Clearly mark them as practice questions.`,
+                      job.id
+                    );
+                    setGeneratedPreview({ title: `Practice Interview Prep — ${job.company_name}`, content: res.answer });
+                  } catch (e) {
+                    onNotify('error', (e as Error).message);
+                  } finally {
+                    setBusyAction(null);
+                  }
+                }}
+                disabled={busyAction !== null}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#E4E2ED] px-3 py-1.5 text-xs font-medium text-[#25243A] hover:border-[#A2AADB] disabled:opacity-60"
+              >
+                {busyAction === 'interview' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Practice Interview Prep
+              </button>
             </div>
           </div>
 
@@ -366,6 +387,30 @@ export const JobDetailModal: React.FC<JobDetailModalProps> = ({
                 ))}
               </tbody>
             </table>
+          </div>
+        </section>
+
+        {/* Company Intelligence & Japanese Glossary */}
+        <section className="grid gap-4 border-t border-[#E4E2ED] pt-5 md:grid-cols-2">
+          <div className="rounded-xl bg-[#FFF2E0]/50 p-4 text-xs">
+            <h4 className="font-semibold text-[#25243A]">Company Intelligence (Sourced Metadata)</h4>
+            <dl className="mt-2 space-y-1.5 text-[#68677A]">
+              <div className="flex justify-between gap-2"><dt>Employer</dt><dd className="font-medium text-[#25243A]">{job.company_name}</dd></div>
+              <div className="flex justify-between gap-2"><dt>Location</dt><dd className="text-[#25243A]">{job.location} ({humanize(job.work_style)})</dd></div>
+              <div className="flex justify-between gap-2"><dt>Source</dt><dd className="text-[#25243A]">{job.source_name}</dd></div>
+              <div className="flex justify-between gap-2"><dt>Visa Policy</dt><dd className="text-[#25243A]">{humanize(job.visa_sponsorship)} (never inferred)</dd></div>
+            </dl>
+          </div>
+          <div className="rounded-xl bg-[#C0C9EE]/25 p-4 text-xs">
+            <h4 className="font-semibold text-[#25243A]">Japanese Terms Reference</h4>
+            <div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1.5 text-[#25243A]">
+              <span><strong>必須要件:</strong> Mandatory reqs</span>
+              <span><strong>尚可:</strong> Preferred / bonus</span>
+              <span><strong>新卒採用:</strong> New graduate track</span>
+              <span><strong>未経験歓迎:</strong> Training provided</span>
+              <span><strong>正社員:</strong> Permanent full-time</span>
+              <span><strong>試用期間:</strong> Probation period</span>
+            </div>
           </div>
         </section>
 

@@ -21,6 +21,8 @@ export const NotificationsSettingsPage: React.FC<NotificationsSettingsPageProps>
   const [settings, setSettings] = useState<SystemSettings | null>(null);
   const [sources, setSources] = useState<JobSource[]>([]);
   const [health, setHealth] = useState<any>(null);
+  const [aiUsage, setAiUsage] = useState<{ total_calls: number; ok_calls: number; avg_latency_ms: number } | null>(null);
+  const [testingSourceId, setTestingSourceId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -32,16 +34,18 @@ export const NotificationsSettingsPage: React.FC<NotificationsSettingsPageProps>
     setLoading(true);
     setError(null);
     try {
-      const [nRes, sRes, srcRes, hRes] = await Promise.all([
+      const [nRes, sRes, srcRes, hRes, intelRes] = await Promise.all([
         api.listNotifications(),
         api.getSettings(),
         api.listSources(),
         api.health(),
+        api.intelligenceSummary().catch(() => null),
       ]);
       setNotifs(nRes.items || []);
       setSettings(sRes.settings);
       setSources(srcRes.sources || []);
       setHealth(hRes);
+      if (intelRes?.ai_usage) setAiUsage(intelRes.ai_usage);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -249,18 +253,57 @@ export const NotificationsSettingsPage: React.FC<NotificationsSettingsPageProps>
                 <th className="py-2 pr-3 font-medium">Company</th>
                 <th className="py-2 pr-3 font-medium">ATS / Access</th>
                 <th className="py-2 pr-3 font-medium">Status</th>
-                <th className="py-2 text-right font-medium">Last Checked</th>
+                <th className="py-2 pr-3 font-medium">Last Checked</th>
+                <th className="py-2 text-right font-medium">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {sources.map((s) => (
-                <tr key={s.id} className="border-b border-[#E4E2ED] last:border-b-0">
-                  <td className="py-2.5 pr-3 font-medium text-[#25243A]">{s.company_name}</td>
-                  <td className="py-2.5 pr-3 text-[#68677A]">{humanize(s.ats_type)} · {s.access_method}</td>
-                  <td className="py-2.5 pr-3 text-[#25243A]">{humanize(s.status)}</td>
-                  <td className="py-2.5 text-right font-mono text-[#68677A]">{formatDate(s.last_checked_at)}</td>
-                </tr>
-              ))}
+              {sources.map((s) => {
+                const isDisabled = s.status === 'disabled';
+                return (
+                  <tr key={s.id} className="border-b border-[#E4E2ED] last:border-b-0">
+                    <td className="py-2.5 pr-3 font-medium text-[#25243A]">{s.company_name}</td>
+                    <td className="py-2.5 pr-3 text-[#68677A]">{humanize(s.ats_type)} · {s.access_method}</td>
+                    <td className={`py-2.5 pr-3 font-medium ${isDisabled ? 'text-[#68677A]' : 'text-[#25243A]'}`}>{humanize(s.status)}</td>
+                    <td className="whitespace-nowrap py-2.5 pr-3 font-mono text-[#68677A]">{formatDate(s.last_checked_at)}</td>
+                    <td className="py-2.5 text-right">
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          disabled={testingSourceId === s.id}
+                          onClick={async () => {
+                            setTestingSourceId(s.id);
+                            try {
+                              const res = await api.testSource(s.id);
+                              onNotify(res.status === 'error' ? 'error' : res.status === 'ok' ? 'success' : 'info', res.message);
+                            } catch (e) {
+                              onNotify('error', (e as Error).message);
+                            } finally {
+                              setTestingSourceId(null);
+                            }
+                          }}
+                          className="whitespace-nowrap rounded-lg border border-[#E4E2ED] px-2.5 py-1 text-[11px] font-medium text-[#25243A] hover:border-[#A2AADB] disabled:opacity-60"
+                        >
+                          {testingSourceId === s.id ? 'Testing...' : 'Test'}
+                        </button>
+                        <button
+                          onClick={async () => {
+                            try {
+                              await api.updateSource(s.id, { status: isDisabled ? 'active' : 'disabled' });
+                              onNotify('info', `${s.company_name} ${isDisabled ? 'enabled' : 'disabled'}.`);
+                              await load();
+                            } catch (e) {
+                              onNotify('error', (e as Error).message);
+                            }
+                          }}
+                          className="whitespace-nowrap rounded-lg border border-[#E4E2ED] px-2.5 py-1 text-[11px] font-medium text-[#68677A] hover:border-[#A2AADB] hover:text-[#25243A]"
+                        >
+                          {isDisabled ? 'Enable' : 'Disable'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -291,10 +334,10 @@ export const NotificationsSettingsPage: React.FC<NotificationsSettingsPageProps>
 
         <dl className="grid gap-3 text-xs sm:grid-cols-2">
           {[
-            ['Python Business Logic Engine', 'Active (backend/runtime_engine.py)'],
-            ['Google Gemini API', health?.gemini_configured ? 'Configured (server-side)' : 'Not configured (set GEMINI_API_KEY in Secrets)'],
-            ['PostgreSQL + Alembic (23 tables)', 'Blueprint ready · SQLite preview active'],
-            ['Redis + Celery Workers / Beat', 'Blueprint ready · docker-compose.yml'],
+            ['Python Business Logic Engine', 'Active (backend/runtime_engine.py + runtime_extensions.py)'],
+            ['Google Gemini AI', health?.gemini_configured ? 'Configured (server-side)' : 'Not configured (set GEMINI_API_KEY in Secrets)'],
+            ['MongoDB + Async PyMongo', 'Production ready (backend/app/core/mongodb.py) · SQLite preview active'],
+            ['FastAPI + Persistent Asyncio Queue', 'Production ready (backend/app/workers/task_queue.py) · Preview active'],
             ['Playwright Browser Automation', 'Unconfigured in preview · Manual handoff active'],
             ['Azure Blob Document Storage', 'Unconfigured · Local preview storage active'],
           ].map(([k, v]) => (
@@ -304,6 +347,21 @@ export const NotificationsSettingsPage: React.FC<NotificationsSettingsPageProps>
             </div>
           ))}
         </dl>
+
+        {aiUsage && (
+          <div className="mt-4 flex flex-wrap items-center gap-6 border-t border-[#E4E2ED] pt-3 text-xs text-[#68677A]">
+            <span>
+              <strong className="font-medium text-[#25243A]">AI Usage (Session DB):</strong>{' '}
+              <span className="font-mono tabular-nums">{aiUsage.total_calls}</span> calls
+            </span>
+            <span>
+              Successful: <span className="font-mono tabular-nums text-[#27845B]">{aiUsage.ok_calls}</span>
+            </span>
+            <span>
+              Avg latency: <span className="font-mono tabular-nums">{aiUsage.avg_latency_ms} ms</span>
+            </span>
+          </div>
+        )}
       </section>
     </div>
   );

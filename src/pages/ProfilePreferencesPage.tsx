@@ -20,6 +20,12 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({
   const [settings, setSettings] = useState<SystemSettings | null>(null);
   const [newSkill, setNewSkill] = useState('');
   const [newSkillCat, setNewSkillCat] = useState('Programming Languages');
+  const [newEdu, setNewEdu] = useState({ institution: '', degree: '', major: '', start_date: '', graduation_date: '', gpa_or_percentage: '' });
+  const [newExp, setNewExp] = useState({ company: '', position: '', start_date: '', end_date: '', responsibilities: '', achievements: '' });
+  const [newProj, setNewProj] = useState({ title: '', role: '', description: '', technologies: '', project_url: '' });
+  const [newLang, setNewLang] = useState({ language: '', proficiency: 'conversational', jlpt_level: '', certification: '' });
+  const [newAns, setNewAns] = useState({ question_text: '', answer_text: '', language: 'en' });
+  const [childBusy, setChildBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -59,6 +65,46 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({
     }
   };
 
+  const handleChildAdd = async (
+    section: 'education' | 'experiences' | 'skills' | 'projects' | 'languages' | 'answers',
+    item: Record<string, unknown>,
+    label: string,
+    reset: () => void
+  ) => {
+    setChildBusy(true);
+    try {
+      const res = await api.profileChildCreate(section, item);
+      setProfile(res.profile);
+      setCompletion(res.completion_percent);
+      reset();
+      onSaved();
+      onNotify('success', `Added ${label} and recalculated job matches.`);
+    } catch (e) {
+      onNotify('error', (e as Error).message);
+    } finally {
+      setChildBusy(false);
+    }
+  };
+
+  const handleChildDelete = async (
+    section: 'education' | 'experiences' | 'skills' | 'projects' | 'languages' | 'answers',
+    id: string,
+    label: string
+  ) => {
+    setChildBusy(true);
+    try {
+      const res = await api.profileChildDelete(section, id);
+      setProfile(res.profile);
+      setCompletion(res.completion_percent);
+      onSaved();
+      onNotify('info', `Removed ${label} and recalculated job matches.`);
+    } catch (e) {
+      onNotify('error', (e as Error).message);
+    } finally {
+      setChildBusy(false);
+    }
+  };
+
   const handleSavePreferences = async () => {
     if (!profile || !settings) return;
     setSaving(true);
@@ -91,7 +137,7 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({
             <button
               onClick={handleSavePreferences}
               disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#898AC4] px-4 py-2 text-xs font-semibold text-white hover:bg-[#7576b4] disabled:opacity-60"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#898AC4] px-4 py-2 text-xs font-semibold text-white hover:bg-[#7576b4] disabled:opacity-60"
             >
               <Save className="h-3.5 w-3.5" />
               {saving ? 'Saving...' : 'Save Preferences'}
@@ -212,7 +258,7 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({
           <button
             onClick={handleSaveProfile}
             disabled={saving}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#898AC4] px-4 py-2 text-xs font-semibold text-white hover:bg-[#7576b4] disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#898AC4] px-4 py-2 text-xs font-semibold text-white hover:bg-[#7576b4] disabled:opacity-60"
           >
             <Save className="h-3.5 w-3.5" />
             {saving ? 'Saving...' : 'Save & Recalculate Matches'}
@@ -232,6 +278,8 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({
               ['Country', 'country'],
               ['Current Location', 'current_location'],
               ['Nationality', 'nationality'],
+              ['Work Authorization', 'work_authorization'],
+              ['Visa Status', 'visa_status'],
               ['Portfolio URL', 'portfolio_url'],
               ['LinkedIn URL', 'linkedin_url'],
               ['GitHub URL', 'github_url'],
@@ -249,7 +297,7 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({
           ))}
         </div>
         <div className="mt-4">
-          <label className="mb-1 block text-xs font-medium text-[#25243A]">Professional Headline</label>
+          <label className="mb-1 block text-xs font-medium text-[#25243A]">Professional Headline / Career Objective</label>
           <input
             type="text"
             value={profile.headline}
@@ -313,18 +361,17 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({
             <option>IoT & Embedded</option>
           </select>
           <button
+            disabled={childBusy}
             onClick={() => {
               if (!newSkill.trim()) return;
-              setProfile({
-                ...profile,
-                skills: [
-                  ...profile.skills,
-                  { id: `sk-${Date.now()}`, category: newSkillCat, name: newSkill.trim(), proficiency: 'intermediate', years: 1, verified: true },
-                ],
-              });
-              setNewSkill('');
+              handleChildAdd(
+                'skills',
+                { category: newSkillCat, name: newSkill.trim(), proficiency: 'intermediate', years: 1, verified: true },
+                newSkill.trim(),
+                () => setNewSkill('')
+              );
             }}
-            className="inline-flex items-center gap-1 rounded-lg bg-[#C0C9EE] px-3 py-1.5 text-xs font-medium text-[#25243A] hover:bg-[#A2AADB]"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-[#C0C9EE] px-3 py-1.5 text-xs font-medium text-[#25243A] hover:bg-[#A2AADB] disabled:opacity-60"
           >
             <Plus className="h-3.5 w-3.5" />
             Add Skill
@@ -348,7 +395,8 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({
                   <td className="py-2 pr-3 text-[#68677A]">{humanize(s.proficiency)}</td>
                   <td className="py-2 text-right">
                     <button
-                      onClick={() => setProfile({ ...profile, skills: profile.skills.filter((x) => x.id !== s.id) })}
+                      disabled={childBusy}
+                      onClick={() => handleChildDelete('skills', s.id, s.name)}
                       className="text-[#68677A] hover:text-[#C65B62]"
                       aria-label={`Remove ${s.name}`}
                     >
@@ -362,12 +410,12 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({
         </div>
       </section>
 
-      {/* Languages & Education & Projects */}
+      {/* Languages & Education */}
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="rounded-xl border border-[#E4E2ED] bg-white p-6">
-          <h3 className="mb-3 text-sm font-semibold text-[#25243A]">Language Proficiency & JLPT</h3>
+          <h3 className="mb-3 text-sm font-semibold text-[#25243A]">Language Proficiency & JLPT ({profile.languages.length})</h3>
           {profile.languages.map((l, idx) => (
-            <div key={l.id} className="mb-3 grid grid-cols-3 gap-2 border-b border-[#E4E2ED] pb-3 last:border-b-0">
+            <div key={l.id} className="mb-3 grid grid-cols-[1fr_1fr_1fr_auto] items-center gap-2 border-b border-[#E4E2ED] pb-3 last:border-b-0">
               <input
                 value={l.language}
                 onChange={(e) => {
@@ -400,26 +448,365 @@ export const ProfilePreferencesPage: React.FC<ProfilePreferencesPageProps> = ({
                 }}
                 className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
               />
+              <button
+                disabled={childBusy}
+                onClick={() => handleChildDelete('languages', l.id, l.language)}
+                className="p-1 text-[#68677A] hover:text-[#C65B62]"
+                aria-label={`Remove ${l.language}`}
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </div>
           ))}
+          <div className="mt-4 grid gap-2 border-t border-[#E4E2ED] pt-3 sm:grid-cols-2">
+            <input
+              placeholder="Language (e.g. Japanese)"
+              value={newLang.language}
+              onChange={(e) => setNewLang({ ...newLang, language: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <input
+              placeholder="JLPT level (e.g. N3)"
+              value={newLang.jlpt_level}
+              onChange={(e) => setNewLang({ ...newLang, jlpt_level: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <input
+              placeholder="Proficiency (e.g. business)"
+              value={newLang.proficiency}
+              onChange={(e) => setNewLang({ ...newLang, proficiency: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <button
+              disabled={childBusy || !newLang.language.trim()}
+              onClick={() =>
+                handleChildAdd(
+                  'languages',
+                  {
+                    language: newLang.language.trim(),
+                    proficiency: newLang.proficiency.trim() || 'conversational',
+                    jlpt_level: newLang.jlpt_level.trim(),
+                    certification: newLang.jlpt_level.trim() ? `JLPT ${newLang.jlpt_level.trim()}` : newLang.certification.trim(),
+                    verified: true,
+                  },
+                  newLang.language.trim(),
+                  () => setNewLang({ language: '', proficiency: 'conversational', jlpt_level: '', certification: '' })
+                )
+              }
+              className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#C0C9EE] px-3 py-1.5 text-xs font-medium text-[#25243A] hover:bg-[#A2AADB] disabled:opacity-60"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Language
+            </button>
+          </div>
         </section>
 
         <section className="rounded-xl border border-[#E4E2ED] bg-white p-6">
-          <h3 className="mb-3 text-sm font-semibold text-[#25243A]">Education & Projects</h3>
-          {profile.educations.map((ed) => (
-            <div key={ed.id} className="mb-3 border-b border-[#E4E2ED] pb-2.5 text-xs">
-              <div className="font-semibold text-[#25243A]">{ed.degree} — {ed.major}</div>
-              <div className="text-[#68677A]">{ed.institution} · {ed.start_date} – {ed.graduation_date} · GPA {ed.gpa_or_percentage}</div>
-            </div>
-          ))}
-          {profile.projects.map((p) => (
-            <div key={p.id} className="mb-2 border-b border-[#E4E2ED] pb-2.5 text-xs last:border-b-0">
-              <div className="font-semibold text-[#25243A]">{p.title}</div>
-              <p className="mt-0.5 text-[#68677A]">{p.description}</p>
-            </div>
-          ))}
+          <h3 className="mb-3 text-sm font-semibold text-[#25243A]">Education ({profile.educations.length})</h3>
+          <div className="space-y-2.5">
+            {profile.educations.map((ed) => (
+              <div key={ed.id} className="flex items-start justify-between gap-2 border-b border-[#E4E2ED] pb-2.5 text-xs last:border-b-0">
+                <div>
+                  <div className="font-semibold text-[#25243A]">{ed.degree} — {ed.major}</div>
+                  <div className="text-[#68677A]">{ed.institution} · {ed.start_date} – {ed.graduation_date} · GPA {ed.gpa_or_percentage}</div>
+                </div>
+                <button
+                  disabled={childBusy}
+                  onClick={() => handleChildDelete('education', ed.id, ed.degree)}
+                  className="shrink-0 p-1 text-[#68677A] hover:text-[#C65B62]"
+                  aria-label={`Remove ${ed.degree}`}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 grid gap-2 border-t border-[#E4E2ED] pt-3 sm:grid-cols-2">
+            <input
+              placeholder="Institution"
+              value={newEdu.institution}
+              onChange={(e) => setNewEdu({ ...newEdu, institution: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <input
+              placeholder="Degree (e.g. B.Tech)"
+              value={newEdu.degree}
+              onChange={(e) => setNewEdu({ ...newEdu, degree: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <input
+              placeholder="Major"
+              value={newEdu.major}
+              onChange={(e) => setNewEdu({ ...newEdu, major: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <input
+              placeholder="GPA / %"
+              value={newEdu.gpa_or_percentage}
+              onChange={(e) => setNewEdu({ ...newEdu, gpa_or_percentage: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <input
+              placeholder="Start (e.g. 2022)"
+              value={newEdu.start_date}
+              onChange={(e) => setNewEdu({ ...newEdu, start_date: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <input
+              placeholder="Graduation (e.g. 2026)"
+              value={newEdu.graduation_date}
+              onChange={(e) => setNewEdu({ ...newEdu, graduation_date: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <button
+              disabled={childBusy || !newEdu.institution.trim() || !newEdu.degree.trim()}
+              onClick={() =>
+                handleChildAdd(
+                  'education',
+                  { ...newEdu, verified: true },
+                  newEdu.degree.trim(),
+                  () => setNewEdu({ institution: '', degree: '', major: '', start_date: '', graduation_date: '', gpa_or_percentage: '' })
+                )
+              }
+              className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#C0C9EE] px-3 py-1.5 text-xs font-medium text-[#25243A] hover:bg-[#A2AADB] disabled:opacity-60 sm:col-span-2"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Education
+            </button>
+          </div>
         </section>
       </div>
+
+      {/* Experience & Projects */}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="rounded-xl border border-[#E4E2ED] bg-white p-6">
+          <h3 className="mb-3 text-sm font-semibold text-[#25243A]">Work & Internship Experience ({profile.experiences.length})</h3>
+          <div className="space-y-3">
+            {profile.experiences.map((ex) => (
+              <div key={ex.id} className="flex items-start justify-between gap-2 border-b border-[#E4E2ED] pb-2.5 text-xs last:border-b-0">
+                <div>
+                  <div className="font-semibold text-[#25243A]">{ex.position} · {ex.company}</div>
+                  <div className="font-mono text-[11px] text-[#68677A]">{ex.start_date} – {ex.end_date || 'Present'}</div>
+                  <p className="mt-1 text-[#68677A]">{ex.responsibilities}</p>
+                </div>
+                <button
+                  disabled={childBusy}
+                  onClick={() => handleChildDelete('experiences', ex.id, ex.company)}
+                  className="shrink-0 p-1 text-[#68677A] hover:text-[#C65B62]"
+                  aria-label={`Remove ${ex.company}`}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+            {profile.experiences.length === 0 && <p className="text-xs text-[#68677A]">No experience entries recorded yet.</p>}
+          </div>
+          <div className="mt-4 grid gap-2 border-t border-[#E4E2ED] pt-3 sm:grid-cols-2">
+            <input
+              placeholder="Company"
+              value={newExp.company}
+              onChange={(e) => setNewExp({ ...newExp, company: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <input
+              placeholder="Position"
+              value={newExp.position}
+              onChange={(e) => setNewExp({ ...newExp, position: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <input
+              placeholder="Start (e.g. 2025-05)"
+              value={newExp.start_date}
+              onChange={(e) => setNewExp({ ...newExp, start_date: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <input
+              placeholder="End (or Present)"
+              value={newExp.end_date}
+              onChange={(e) => setNewExp({ ...newExp, end_date: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <input
+              placeholder="Key responsibilities"
+              value={newExp.responsibilities}
+              onChange={(e) => setNewExp({ ...newExp, responsibilities: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs sm:col-span-2"
+            />
+            <input
+              placeholder="Measurable achievements (optional)"
+              value={newExp.achievements}
+              onChange={(e) => setNewExp({ ...newExp, achievements: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs sm:col-span-2"
+            />
+            <button
+              disabled={childBusy || !newExp.company.trim() || !newExp.position.trim()}
+              onClick={() =>
+                handleChildAdd(
+                  'experiences',
+                  { ...newExp, technologies: [], verified: true },
+                  newExp.position.trim(),
+                  () => setNewExp({ company: '', position: '', start_date: '', end_date: '', responsibilities: '', achievements: '' })
+                )
+              }
+              className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#C0C9EE] px-3 py-1.5 text-xs font-medium text-[#25243A] hover:bg-[#A2AADB] disabled:opacity-60 sm:col-span-2"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Experience
+            </button>
+          </div>
+        </section>
+
+        <section className="rounded-xl border border-[#E4E2ED] bg-white p-6">
+          <h3 className="mb-3 text-sm font-semibold text-[#25243A]">Projects ({profile.projects.length})</h3>
+          <div className="space-y-3">
+            {profile.projects.map((p) => (
+              <div key={p.id} className="flex items-start justify-between gap-2 border-b border-[#E4E2ED] pb-2.5 text-xs last:border-b-0">
+                <div>
+                  <div className="font-semibold text-[#25243A]">{p.title}{p.role ? ` · ${p.role}` : ''}</div>
+                  <p className="mt-0.5 text-[#68677A]">{p.description}</p>
+                  {p.technologies?.length > 0 && (
+                    <div className="mt-1 font-mono text-[11px] text-[#898AC4]">{p.technologies.join(', ')}</div>
+                  )}
+                </div>
+                <button
+                  disabled={childBusy}
+                  onClick={() => handleChildDelete('projects', p.id, p.title)}
+                  className="shrink-0 p-1 text-[#68677A] hover:text-[#C65B62]"
+                  aria-label={`Remove ${p.title}`}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4 grid gap-2 border-t border-[#E4E2ED] pt-3 sm:grid-cols-2">
+            <input
+              placeholder="Project title"
+              value={newProj.title}
+              onChange={(e) => setNewProj({ ...newProj, title: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <input
+              placeholder="Role (e.g. Lead Engineer)"
+              value={newProj.role}
+              onChange={(e) => setNewProj({ ...newProj, role: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <input
+              placeholder="Description"
+              value={newProj.description}
+              onChange={(e) => setNewProj({ ...newProj, description: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs sm:col-span-2"
+            />
+            <input
+              placeholder="Technologies (comma separated)"
+              value={newProj.technologies}
+              onChange={(e) => setNewProj({ ...newProj, technologies: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <input
+              placeholder="Project URL (optional)"
+              value={newProj.project_url}
+              onChange={(e) => setNewProj({ ...newProj, project_url: e.target.value })}
+              className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+            />
+            <button
+              disabled={childBusy || !newProj.title.trim()}
+              onClick={() =>
+                handleChildAdd(
+                  'projects',
+                  {
+                    title: newProj.title.trim(),
+                    role: newProj.role.trim(),
+                    description: newProj.description.trim(),
+                    technologies: newProj.technologies.split(',').map((t) => t.trim()).filter(Boolean),
+                    achievements: '',
+                    project_url: newProj.project_url.trim(),
+                    verified: true,
+                  },
+                  newProj.title.trim(),
+                  () => setNewProj({ title: '', role: '', description: '', technologies: '', project_url: '' })
+                )
+              }
+              className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#C0C9EE] px-3 py-1.5 text-xs font-medium text-[#25243A] hover:bg-[#A2AADB] disabled:opacity-60 sm:col-span-2"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Project
+            </button>
+          </div>
+        </section>
+      </div>
+
+      {/* Saved Application Answers */}
+      <section className="rounded-xl border border-[#E4E2ED] bg-white p-6">
+        <h3 className="mb-3 text-sm font-semibold text-[#25243A]">Saved Application Answers ({profile.answers.length})</h3>
+        <div className="space-y-3">
+          {profile.answers.map((ans) => (
+            <div key={ans.id} className="flex items-start justify-between gap-3 border-b border-[#E4E2ED] pb-3 text-xs last:border-b-0">
+              <div className="min-w-0 flex-1">
+                <div className="font-semibold text-[#25243A]">
+                  {ans.question_text}
+                  <span className="ml-2 font-mono text-[11px] font-normal text-[#68677A] uppercase">{ans.language}</span>
+                </div>
+                <p className="mt-1 text-[#68677A]">{ans.answer_text}</p>
+              </div>
+              <button
+                disabled={childBusy}
+                onClick={() => handleChildDelete('answers', ans.id, 'saved answer')}
+                className="shrink-0 p-1 text-[#68677A] hover:text-[#C65B62]"
+                aria-label="Remove saved answer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+        <div className="mt-4 grid gap-2 border-t border-[#E4E2ED] pt-3 sm:grid-cols-[1fr_auto]">
+          <input
+            placeholder="Application question (e.g. Why do you want to work in Japan?)"
+            value={newAns.question_text}
+            onChange={(e) => setNewAns({ ...newAns, question_text: e.target.value })}
+            className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs"
+          />
+          <select
+            value={newAns.language}
+            onChange={(e) => setNewAns({ ...newAns, language: e.target.value })}
+            className="rounded-lg border border-[#E4E2ED] bg-white px-2.5 py-1.5 text-xs"
+          >
+            <option value="en">EN</option>
+            <option value="ja">JA</option>
+          </select>
+          <textarea
+            rows={2}
+            placeholder="Verified answer grounded in your real background"
+            value={newAns.answer_text}
+            onChange={(e) => setNewAns({ ...newAns, answer_text: e.target.value })}
+            className="rounded-lg border border-[#E4E2ED] px-2.5 py-1.5 text-xs sm:col-span-2"
+          />
+          <button
+            disabled={childBusy || !newAns.question_text.trim() || !newAns.answer_text.trim()}
+            onClick={() =>
+              handleChildAdd(
+                'answers',
+                {
+                  question_key: newAns.question_text.trim().toLowerCase().slice(0, 40).replace(/\W+/g, '_'),
+                  question_text: newAns.question_text.trim(),
+                  answer_text: newAns.answer_text.trim(),
+                  language: newAns.language,
+                  verified: true,
+                  is_sensitive: false,
+                },
+                'saved answer',
+                () => setNewAns({ question_text: '', answer_text: '', language: 'en' })
+              )
+            }
+            className="inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-lg bg-[#C0C9EE] px-4 py-1.5 text-xs font-medium text-[#25243A] hover:bg-[#A2AADB] disabled:opacity-60 sm:col-span-2 sm:w-fit"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add Saved Answer
+          </button>
+        </div>
+      </section>
     </div>
   );
 };

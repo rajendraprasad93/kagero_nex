@@ -1,26 +1,12 @@
 services:
-  postgres:
-    image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: kagero_nex
-      POSTGRES_USER: kagero
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-CHANGE_ME_LOCAL}
+  mongodb:
+    image: mongo:7
     ports:
-      - "5432:5432"
+      - "27017:27017"
     volumes:
-      - kagero_pg_data:/var/lib/postgresql/data
+      - kagero_mongo_data:/data/db
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U kagero -d kagero_nex"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -29,47 +15,30 @@ services:
     build: ./backend
     env_file: ./backend/.env.example
     environment:
-      DATABASE_URL: postgresql+psycopg://kagero:${POSTGRES_PASSWORD:-CHANGE_ME_LOCAL}@postgres:5432/kagero_nex
-      REDIS_URL: redis://redis:6379/0
-      CELERY_BROKER_URL: redis://redis:6379/0
-      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      MONGODB_URI: mongodb://mongodb:27017
+      MONGODB_DB_NAME: kagero_nex
     ports:
       - "8000:8000"
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
+      mongodb:
         condition: service_healthy
     volumes:
       - kagero_docs:/app/data/private_documents
 
   worker:
     build: ./backend
-    command: celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=2
+    command: python -m app.workers.task_queue
     env_file: ./backend/.env.example
     environment:
-      DATABASE_URL: postgresql+psycopg://kagero:${POSTGRES_PASSWORD:-CHANGE_ME_LOCAL}@postgres:5432/kagero_nex
-      REDIS_URL: redis://redis:6379/0
-      CELERY_BROKER_URL: redis://redis:6379/0
-      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      MONGODB_URI: mongodb://mongodb:27017
+      MONGODB_DB_NAME: kagero_nex
     depends_on:
-      - backend
-      - redis
+      mongodb:
+        condition: service_healthy
     volumes:
       - kagero_docs:/app/data/private_documents
-
-  beat:
-    build: ./backend
-    command: celery -A app.workers.celery_app.celery_app beat --loglevel=info
-    env_file: ./backend/.env.example
-    environment:
-      DATABASE_URL: postgresql+psycopg://kagero:${POSTGRES_PASSWORD:-CHANGE_ME_LOCAL}@postgres:5432/kagero_nex
-      REDIS_URL: redis://redis:6379/0
-      CELERY_BROKER_URL: redis://redis:6379/0
-      CELERY_RESULT_BACKEND: redis://redis:6379/1
-    depends_on:
-      - worker
+    restart: unless-stopped
 
 volumes:
-  kagero_pg_data:
+  kagero_mongo_data:
   kagero_docs:

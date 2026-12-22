@@ -41,7 +41,7 @@ export const api = {
       if (v !== undefined && v !== '' && v !== null) qs.set(k, String(v));
     });
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    return request<{ items: Job[]; total: number; page: number; page_size: number }>(`/jobs${suffix}`);
+    return request<{ items: Job[]; total: number; page: number; page_size: number; total_pages?: number }>(`/jobs${suffix}`);
   },
   getJob: (id: string) => request<{ job: Job }>(`/jobs/${encodeURIComponent(id)}`),
   recommendedJobs: () => request<{ items: Job[]; total: number }>('/jobs/recommended'),
@@ -54,6 +54,26 @@ export const api = {
   recalculateMatch: (id: string) =>
     request<{ job: Job }>(`/jobs/${encodeURIComponent(id)}/match`, { method: 'POST' }),
 
+  // Profile Child CRUD
+  profileChildCreate: (section: 'education' | 'experiences' | 'skills' | 'projects' | 'languages' | 'answers', item: Record<string, unknown>) =>
+    request<{ profile: CandidateProfile; completion_percent: number }>(`/profile/${section}`, {
+      method: 'POST',
+      body: JSON.stringify(item),
+    }),
+  profileChildDelete: (section: 'education' | 'experiences' | 'skills' | 'projects' | 'languages' | 'answers', id: string) =>
+    request<{ profile: CandidateProfile; completion_percent: number }>(`/profile/${section}/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+
+  // Intelligence, Glossary & Career Assistant
+  intelligenceSummary: () => request<any>('/intelligence/summary'),
+  glossary: () => request<{ items: Array<{ term: string; reading: string; meaning: string; context: string }> }>('/glossary'),
+  careerAssistant: (question: string, job_id?: string) =>
+    request<{ status: string; answer: string }>('/ai/career-assistant', {
+      method: 'POST',
+      body: JSON.stringify({ question, job_id }),
+    }),
+
   // Sources & Discovery
   listSources: () => request<{ sources: JobSource[]; logs: any[] }>('/sources'),
   addSource: (payload: {
@@ -63,6 +83,15 @@ export const api = {
     ats_type: string;
     monitoring_interval_minutes?: number;
   }) => request<{ id: string; status: string }>('/sources', { method: 'POST', body: JSON.stringify(payload) }),
+  updateSource: (id: string, payload: Record<string, unknown>) =>
+    request<{ source: JobSource }>(`/discovery/sources/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  testSource: (id: string) =>
+    request<{ status: string; message: string }>(`/discovery/sources/${encodeURIComponent(id)}/test`, {
+      method: 'POST',
+    }),
   runDiscovery: () =>
     request<{ status: string; jobs_new: number; duplicates_skipped: number; demo_mode: boolean }>('/discovery/run', {
       method: 'POST',
@@ -101,13 +130,18 @@ export const api = {
       body: JSON.stringify({ job_id, language }),
     }),
 
-  // Applications & One-Click Apply
+  // Applications & Events & Handoff
   listApplications: () => request<{ items: ApplicationRecord[] }>('/applications'),
   startApplication: (job_id: string, mode?: string) =>
     request<{ application: ApplicationRecord; duplicate_prevented: boolean }>('/applications/start', {
       method: 'POST',
       body: JSON.stringify({ job_id, mode }),
     }),
+  applicationEvents: (id: string) =>
+    request<{ events: Array<{ id: string; event_type: string; severity: string; message: string; created_at: string }> }>(
+      `/applications/${encodeURIComponent(id)}/events`
+    ),
+  applicationHandoff: (id: string) => request<any>(`/applications/${encodeURIComponent(id)}/handoff`),
   updateApplication: (
     id: string,
     payload: { status?: string; notes?: string; confirmation_reference?: string; interview_date?: string }
@@ -117,8 +151,10 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  // Automation
+  // Automation & Tasks
   getAutomation: () => request<any>('/automation/status'),
+  listTasks: () => request<{ tasks: any[]; agent_logs: any[] }>('/automation/tasks'),
+  retryTask: (id: string) => request<{ retried: boolean }>(`/automation/tasks/${encodeURIComponent(id)}/retry`, { method: 'POST' }),
   controlAutomation: (command: 'start' | 'pause' | 'resume' | 'stop') =>
     request<any>(`/automation/${command}`, { method: 'POST' }),
 
